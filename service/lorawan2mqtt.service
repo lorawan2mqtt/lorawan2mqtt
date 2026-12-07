@@ -1,0 +1,33 @@
+# lorawan2mqtt USB bridge as a systemd service: for Home Assistant Container
+# or Core (no Supervisor, so no add-on). Installation: service/README.md.
+#
+# Edit the four Environment= lines, then:
+#   sudo cp lorawan2mqtt.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now lorawan2mqtt
+
+[Unit]
+Description=lorawan2mqtt USB bridge (Awaro gateway on USB -> MQTT / Home Assistant)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Stable name of the gateway's port: ls -l /dev/serial/by-id/
+Environment=L2M_PORT=/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_XX:XX:XX:XX:XX:XX-if00
+Environment=L2M_MQTT_HOST=127.0.0.1
+Environment=L2M_MQTT_PORT=1883
+Environment=L2M_MQTT_USER=
+# Commands relayed from MQTT to the gateway: lns (LoRaWAN server and reading),
+# all (also settings, reboot, firmware) or off. See service/README.md.
+Environment=L2M_RELAY=lns
+# The broker password never goes on the command line: a file readable by root
+# only, handed to the service as a credential (%d = its credentials folder).
+LoadCredential=mqtt_pass:/etc/lorawan2mqtt/mqtt_pass
+ExecStart=/opt/lorawan2mqtt/venv/bin/lorawan2mqtt --port ${L2M_PORT} --mqtt-host ${L2M_MQTT_HOST} --mqtt-port ${L2M_MQTT_PORT} --mqtt-user ${L2M_MQTT_USER} --mqtt-pass-file %d/mqtt_pass --relay ${L2M_RELAY}
+# A user of its own, allowed to open serial ports, nothing else.
+DynamicUser=yes
+SupplementaryGroups=dialout
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -5,4 +5,4 @@ Early preview: the USB bridge is functional (`lorawan2mqtt --port ... ` or
 rest of the project live at https://github.com/lorawan2mqtt/lorawan2mqtt.
 """
 
-__version__ = "0.0.2"
+__version__ = "0.0.3"

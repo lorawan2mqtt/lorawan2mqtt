@@ -3,18 +3,22 @@
 # frames stream in as JSON lines and come out as MQTT discovery entities.
 # No cloud, no WiFi, no LoRaWAN server — "the Zigbee dongle of LoRaWAN".
 name: lorawan2mqtt USB bridge
-version: "0.1.0"
+version: "0.1.1"
 slug: lorawan2mqtt
 description: LoRaWAN sensors over a USB gateway, straight into MQTT / HA discovery
 url: https://github.com/lorawan2mqtt/lorawan2mqtt
-arch: [aarch64, amd64, armv7]
+# The Home Assistant base images are published for these two only (armv7 is
+# deprecated by Home Assistant).
+arch: [aarch64, amd64]
 init: false
 uart: true
 services:
   - mqtt:need
 options:
-  serial_port: /dev/ttyUSB0
+  serial_port: /dev/ttyACM0
   baudrate: 115200
+  relay: lns
 schema:
   serial_port: str
   baudrate: int
+  relay: list(off|lns|all)

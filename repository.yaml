@@ -1,0 +1,5 @@
+# Home Assistant add-on repository: Settings > Add-ons > Add-on store >
+# Repositories, then this repository's URL. The add-on lives in addon/.
+name: lorawan2mqtt
+url: https://github.com/lorawan2mqtt/lorawan2mqtt
+maintainer: Awaro (https://awaro.fr)

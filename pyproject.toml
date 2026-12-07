@@ -2,21 +2,20 @@
 # Assistant discovery) ships and runs; the UDP packet-forwarder bridge will
 # join it here as the project matures.
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "lorawan2mqtt"
-version = "0.0.2"
+version = "0.0.3"
 description = "Decode LoRaWAN sensor payloads into clean MQTT / Home Assistant data. Like Zigbee2MQTT, for LoRaWAN."
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
 requires-python = ">=3.9"
 maintainers = [{ name = "Awaro" }]
 keywords = ["lorawan", "mqtt", "home-assistant", "iot", "codec", "sensors"]
 classifiers = [
     "Development Status :: 3 - Alpha",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Topic :: Home Automation",
     "Topic :: Communications",
@@ -35,3 +34,7 @@ Repository = "https://github.com/lorawan2mqtt/lorawan2mqtt"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
