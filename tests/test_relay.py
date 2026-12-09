@@ -247,13 +247,14 @@ def test_relay_off_writes_nothing():
         b.pump(c, b"")
     assert c.lines == []
     b._on_connect(b.cli, None, None, None)
-    assert b.cli.subscribed == []
+    assert b.cli.subscribed == ["lorawan2mqtt/bridge/info"]       # no request topic
 
 
 def test_subscribes_to_requests():
     b = make_bridge()
     b._on_connect(b.cli, None, None, None)
-    assert b.cli.subscribed == ["lorawan2mqtt/bridge/request/api"]
+    assert b.cli.subscribed == ["lorawan2mqtt/bridge/info",
+                                "lorawan2mqtt/bridge/request/api"]
 
 
 def test_bad_requests_answered(capsys):
@@ -286,3 +287,63 @@ def test_lost_port_answers_the_request_in_flight():
     b.inflight = {"transaction": "z", "rid": "aa", "method": "GET", "target": "/status"}
     b.drop_inflight("the gateway's serial port was lost")
     assert responses(b)[-1]["code"] == 503
+
+
+# ---- several bridges on one broker ---------------------------------------------
+
+def test_client_id_unique_per_machine_and_port(monkeypatch):
+    a = usb_bridge.client_id("COM15")
+    assert a == usb_bridge.client_id("COM15") and a.startswith("lorawan2mqtt-")
+    assert a != usb_bridge.client_id("/dev/ttyACM0")
+    monkeypatch.setattr(usb_bridge.socket, "gethostname", lambda: "other-host")
+    assert a != usb_bridge.client_id("COM15")
+
+
+def test_online_at_every_connection():
+    b = make_bridge()
+    b._on_connect(b.cli, None, None, None)
+    b._on_connect(b.cli, None, None, None)               # automatic reconnection
+    online = [(t, p, r) for t, p, r in b.cli.published if t.endswith("/bridge/status")]
+    assert online == [("lorawan2mqtt/bridge/status", "online", True)] * 2
+
+
+def test_base_topic_everywhere():
+    b = Bridge(argparse.Namespace(mqtt_user=None, mqtt_pass=None, port="COM15", baud=115200,
+                                  mqtt_host="h", mqtt_port=1883, relay="lns",
+                                  base_topic="l2m-lt"))
+    b.cli = Client()
+    b._on_connect(b.cli, None, None, None)
+    c = Console()
+    run_until(b, c, lambda: b.box.get("usbapi") is True)
+    b._on_message(None, None, Msg({"transaction": "t", "path": "/status"}))
+    run_until(b, c, lambda: [p for t, p, r in b.cli.published if t.endswith("response/api")])
+    topics = {t for t, p, r in b.cli.published}
+    states = [t for t in topics if t.endswith("/state")]
+    assert len(states) == 1 and states[0].startswith("l2m-lt/")
+    assert topics >= {"l2m-lt/bridge/status", "l2m-lt/bridge/info", "l2m-lt/bridge/response/api"}
+    assert not [t for t in topics if t.startswith("lorawan2mqtt/")]
+    conf = [p for t, p, r in b.cli.published if t.endswith("/config")][0]
+    assert conf["state_topic"] == states[0]
+    assert conf["availability_topic"] == "l2m-lt/bridge/status"
+    assert b.cli.subscribed == ["l2m-lt/bridge/info", "l2m-lt/bridge/request/api"]
+
+
+class TopicMsg(Msg):
+    def __init__(self, topic, obj):
+        super().__init__(obj)
+        self.topic = topic
+
+
+def test_another_bridge_on_the_same_base_is_reported(caplog):
+    b = make_bridge()
+    topic = "lorawan2mqtt/bridge/info"
+    now = int(__import__("time").time())
+    b._on_message(None, None, TopicMsg(topic, {"instance": b.client_id, "updated": now}))
+    b._on_message(None, None, TopicMsg(topic, {"instance": "lorawan2mqtt-old",
+                                               "updated": now - 3600, "port": "COM9"}))
+    assert "another bridge" not in caplog.text            # itself, or a stale one
+    for _ in range(2):
+        b._on_message(None, None, TopicMsg(topic, {"instance": "lorawan2mqtt-x",
+                                                   "updated": now, "port": "/dev/ttyACM0"}))
+    assert caplog.text.count("another bridge (port /dev/ttyACM0)") == 1
+    assert responses(b) == []                              # not taken for a request

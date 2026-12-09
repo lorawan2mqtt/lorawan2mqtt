@@ -48,6 +48,11 @@ the port does not restart the gateway. Next to Home Assistant, run it as the
 
 `<id>` is the DevEUI of the sensor, or its DevAddr for an ABP sensor.
 
+Several gateways on one broker: give each bridge its own base topic
+(`--base-topic lorawan2mqtt-lt1`); a bridge warns when another one publishes on its
+base. Each bridge has its own MQTT client id. From the command line, the base goes at
+the end of the address: `awaro lns mqtt://user@broker/lorawan2mqtt-lt1 sensors`.
+
 #### Commands through the bridge
 
 With gateway firmware 3.7.0 or newer (USB API), the bridge relays commands while it

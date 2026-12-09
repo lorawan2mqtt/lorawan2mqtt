@@ -6,7 +6,7 @@ FROM ghcr.io/home-assistant/base-python:3.13-alpine3.24
 # sources one level up are out of reach. The add-on installs the published
 # package; a wheel dropped in this folder (lorawan2mqtt-*.whl, not committed)
 # is installed instead, to test a version before it is published.
-ARG LORAWAN2MQTT_SPEC="lorawan2mqtt==0.0.3"
+ARG LORAWAN2MQTT_SPEC="lorawan2mqtt==0.0.4"
 COPY . /tmp/addon/
 RUN set -e; \
     if ls /tmp/addon/lorawan2mqtt-*.whl >/dev/null 2>&1; then \

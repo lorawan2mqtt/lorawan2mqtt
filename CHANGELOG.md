@@ -12,7 +12,21 @@ versioning: [SemVer](https://semver.org/).
 - Reference validator (`tools/validate.py`) replaying every codec's test vectors.
 - CI: codec validation on every push and pull request.
 
-## [0.0.3] - unreleased
+## [0.0.4] - 2026-12-09
+
+### Fixed
+- USB bridge: its MQTT client id is now its own (machine and port): two bridges
+  on one broker had the same id and knocked each other off (seen on the bench, a
+  Windows bridge and a Linux one). After an automatic reconnection the bridge
+  says `online` again: the broker had published its will (`offline`), and Home
+  Assistant showed its entities unavailable while it ran.
+
+### Added
+- `--base-topic` (option `base_topic` of the add-on, `L2M_BASE` of the service):
+  several bridges on one broker, one base topic each; a bridge warns when another
+  one publishes on its base.
+
+## [0.0.3] - 2026-12-07
 
 ### Fixed
 - USB bridge: ABP sensors no longer collide. The gateway sends DevEUI

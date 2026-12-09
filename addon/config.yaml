@@ -3,7 +3,7 @@
 # frames stream in as JSON lines and come out as MQTT discovery entities.
 # No cloud, no WiFi, no LoRaWAN server — "the Zigbee dongle of LoRaWAN".
 name: lorawan2mqtt USB bridge
-version: "0.1.1"
+version: "0.1.2"
 slug: lorawan2mqtt
 description: LoRaWAN sensors over a USB gateway, straight into MQTT / HA discovery
 url: https://github.com/lorawan2mqtt/lorawan2mqtt
@@ -18,7 +18,9 @@ options:
   serial_port: /dev/ttyACM0
   baudrate: 115200
   relay: lns
+  base_topic: lorawan2mqtt
 schema:
   serial_port: str
   baudrate: int
   relay: list(off|lns|all)
+  base_topic: str

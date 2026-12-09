@@ -32,11 +32,13 @@ also settings, reboot, firmware; --relay off: nothing relayed.
 sends DevEUI 0000000000000000 for every ABP sensor).
 """
 import argparse
+import hashlib
 import json
 import logging
 import os
 import queue
 import signal
+import socket
 import time
 
 import serial  # pyserial
@@ -85,14 +87,15 @@ def sensor_id(ev):
     return str(ev.get("addr") or "")
 
 
-def _discovery_payload(deveui, name, field, unit, dev_class, diagnostic=False):
+def _discovery_payload(deveui, name, field, unit, dev_class, diagnostic=False,
+                       base=BASE):
     uid = f"l2m_{deveui.lower()}_{field}"
     payload = {
         "name": field.replace("_", " "),
         "unique_id": uid,
-        "state_topic": f"{BASE}/{deveui}/state",
+        "state_topic": f"{base}/{deveui}/state",
         "value_template": "{{ value_json.%s }}" % field,
-        "availability_topic": f"{BASE}/bridge/status",
+        "availability_topic": f"{base}/bridge/status",
         "device": {
             "identifiers": [f"l2m_{deveui.lower()}"],
             "name": name or deveui,
@@ -114,16 +117,21 @@ class Bridge:
     def __init__(self, args):
         self.args = args
         self.announced = set()          # unique_ids already discovered
+        # Several bridges may share a broker (one per gateway, per machine):
+        # each needs its own client id (the broker drops the older connection
+        # of a duplicate id, and the two then knock each other off) and its
+        # own base topic.
+        self.base = getattr(args, "base_topic", None) or BASE
+        self.client_id = client_id(args.port)
+        self.foreign_warned = False
         try:    # paho-mqtt >= 2.0 (no callback is used: version 2, not deprecated)
             self.cli = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
-                                   client_id="lorawan2mqtt-usb",
-                                   clean_session=True)
+                                   client_id=self.client_id, clean_session=True)
         except AttributeError:   # paho-mqtt 1.x
-            self.cli = mqtt.Client(client_id="lorawan2mqtt-usb",
-                                   clean_session=True)
+            self.cli = mqtt.Client(client_id=self.client_id, clean_session=True)
         if args.mqtt_user:
             self.cli.username_pw_set(args.mqtt_user, args.mqtt_pass or None)
-        self.cli.will_set(f"{BASE}/bridge/status", "offline", retain=True)
+        self.cli.will_set(f"{self.base}/bridge/status", "offline", retain=True)
         # Command relay: requests wait here, one at a time goes to the box.
         self.mode = getattr(args, "relay", "lns")
         self.pending = queue.Queue(maxsize=rl.QUEUE_MAX)
@@ -140,7 +148,6 @@ class Bridge:
                 self.cli.connect(self.args.mqtt_host, self.args.mqtt_port,
                                  keepalive=60)
                 self.cli.loop_start()
-                self.cli.publish(f"{BASE}/bridge/status", "online", retain=True)
                 log.info("MQTT connected to %s:%d",
                          self.args.mqtt_host, self.args.mqtt_port)
                 return
@@ -149,12 +156,33 @@ class Bridge:
                 time.sleep(5)
 
     def _on_connect(self, client, userdata, *rest):
-        # Subscribed again at each reconnection (clean session).
+        # At EVERY connection, the automatic reconnections included: after a
+        # lost connection the broker published the will ("offline"), so say
+        # online again; subscriptions are lost too (clean session).
+        client.publish(f"{self.base}/bridge/status", "online", qos=1, retain=True)
+        client.subscribe(f"{self.base}/{rl.INFO}", qos=1)
         if self.mode != "off":
-            client.subscribe(f"{BASE}/{rl.REQUEST}", qos=1)
+            client.subscribe(f"{self.base}/{rl.REQUEST}", qos=1)
+
+    def check_foreign_info(self, payload):
+        """Another bridge publishing on the same base topic: say it once."""
+        try:
+            info = json.loads(payload)
+        except ValueError:
+            return
+        other = info.get("instance") if isinstance(info, dict) else None
+        recent = isinstance(info, dict) and time.time() - (info.get("updated") or 0) < 900
+        if other and other != self.client_id and recent and not self.foreign_warned:
+            self.foreign_warned = True
+            log.warning("another bridge (port %s) publishes on %s/: give each bridge its "
+                        "own --base-topic, or the two answer the same requests",
+                        info.get("port"), self.base)
 
     def _on_message(self, client, userdata, msg):
         """A relay request (MQTT thread): checked here, queued for the box."""
+        if getattr(msg, "topic", None) == f"{self.base}/{rl.INFO}":
+            self.check_foreign_info(msg.payload)
+            return
         try:
             req = json.loads(msg.payload.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
@@ -177,13 +205,14 @@ class Bridge:
 
     def respond(self, transaction, code, data=None, error=None):
         payload = rl.response(transaction, code, data, error)
-        self.cli.publish(f"{BASE}/{rl.RESPONSE}", json.dumps(payload, ensure_ascii=False),
+        self.cli.publish(f"{self.base}/{rl.RESPONSE}", json.dumps(payload, ensure_ascii=False),
                          qos=1)
 
     def publish_info(self):
         info = {"version": __version__, "relay": self.mode, "port": self.args.port,
-                "box": dict(self.box), "updated": int(time.time())}
-        self.cli.publish(f"{BASE}/{rl.INFO}", json.dumps(info), qos=1, retain=True)
+                "instance": self.client_id, "box": dict(self.box),
+                "updated": int(time.time())}
+        self.cli.publish(f"{self.base}/{rl.INFO}", json.dumps(info), qos=1, retain=True)
 
     def set_box(self, status=None, usbapi=None):
         if status is not None:
@@ -197,7 +226,7 @@ class Bridge:
 
     def announce(self, deveui, name, field, unit, dev_class, diagnostic=False):
         uid, payload = _discovery_payload(deveui, name, field, unit, dev_class,
-                                          diagnostic)
+                                          diagnostic, base=self.base)
         if uid in self.announced:
             return
         topic = f"{DISCOVERY_ROOT}/sensor/{uid}/config"
@@ -231,7 +260,7 @@ class Bridge:
         state["fport"] = ev.get("fport")
         state["fcnt"] = ev.get("fcnt")
         state["raw"] = ev.get("data")
-        self.cli.publish(f"{BASE}/{sid}/state", json.dumps(state),
+        self.cli.publish(f"{self.base}/{sid}/state", json.dumps(state),
                          retain=True)
         log.info("up %s (%s): %d field(s)", name, sid,
                  len(ev.get("fields") or {}))
@@ -239,7 +268,7 @@ class Bridge:
     def stop(self):
         """Clean exit: say offline (the will only covers a lost connection)."""
         try:
-            self.cli.publish(f"{BASE}/bridge/status", "offline",
+            self.cli.publish(f"{self.base}/bridge/status", "offline",
                              retain=True).wait_for_publish(2)
             self.cli.disconnect()
             self.cli.loop_stop()
@@ -356,6 +385,13 @@ class Bridge:
             self.stop()
 
 
+def client_id(port):
+    """MQTT client id of a bridge: stable for one machine and one port, and
+    different from the bridge of another gateway or of another machine."""
+    seed = "%s|%s" % (socket.gethostname(), port)
+    return "lorawan2mqtt-" + hashlib.sha1(seed.encode()).hexdigest()[:10]
+
+
 def open_port(port, baud, timeout=1):
     """Open the serial port WITHOUT resetting the gateway.
 
@@ -407,6 +443,9 @@ def main(argv=None):
     ap.add_argument("--mqtt-pass", default=None,
                     help="MQTT password; visible in the process list, prefer "
                          "%s or --mqtt-pass-file" % PASS_ENV)
+    ap.add_argument("--base-topic", default=BASE,
+                    help="MQTT base topic (default %s): give each bridge its own when "
+                         "several gateways share a broker" % BASE)
     ap.add_argument("--relay", choices=rl.MODES, default="lns",
                     help="relay MQTT requests to the gateway (bridge/request/api, "
                          "firmware 3.7.0+): lns = LoRaWAN server and reading (default), "

@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lorawan2mqtt"
-version = "0.0.3"
+version = "0.0.4"
 description = "Decode LoRaWAN sensor payloads into clean MQTT / Home Assistant data. Like Zigbee2MQTT, for LoRaWAN."
 readme = "README.md"
 license = "MIT"
